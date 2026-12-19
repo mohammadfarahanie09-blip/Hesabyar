@@ -1,0 +1,91 @@
+workflows:
+  ios-workflow:
+    name: iOS Build & Test
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: 27.3
+      vars:
+        XCODE_PROJECT: "Hesabyar.xcodeproj"
+        XCODE_SCHEME: "Hesabyar"
+        BUNDLE_ID: "com.hesabyar.app"
+        APP_STORE_APP_ID: "" # Fill when available
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.hesabyar.app
+      groups:
+        - app_store_credentials # Create this group in Codemagic UI with App Store Connect API key
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+      - name: Generate Xcode Project
+        script: |
+          xcodegen generate
+      - name: Set up code signing
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --config Release
+      - name: Run Unit Tests
+        script: |
+          set -e
+          xcodebuild test \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+            -enableCodeCoverage YES \
+            | xcpretty --color
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Logs/Test/*.xcresult
+    publishing:
+      email:
+        recipients:
+          - your-email@example.com # Change this
+        notify:
+          success: true
+          failure: true
+      app_store_connect:
+        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
+        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
+        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
+        submit_to_testflight: false # Set to true when ready
+        # submit_to_app_store: false
+
+  test-only:
+    name: Unit Tests Only
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: 27.3
+      vars:
+        XCODE_PROJECT: "Hesabyar.xcodeproj"
+        XCODE_SCHEME: "Hesabyar"
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+      - name: Generate Xcode Project
+        script: |
+          xcodegen generate
+      - name: Run Unit Tests
+        script: |
+          set -e
+          xcodebuild test \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+            -enableCodeCoverage YES \
+            | xcpretty --color
+    artifacts:
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Logs/Test/*.xcresult
